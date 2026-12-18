@@ -1,50 +1,61 @@
-name: Build Football Tables Pro EXE
+name: Football Tables Pro — Windows EXE
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths:
       - "FootballTablesPro_2.1_Windows_EXE_Build_Kit.zip.b64"
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build FootballTablesPro.exe (Windows)
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
-      - name: Decode and extract project archive
+
+      - name: Validate and extract project archive
         shell: pwsh
         run: |
-          certutil -decode FootballTablesPro_2.1_Windows_EXE_Build_Kit.zip.b64 FootballTablesPro_2.1_Windows_EXE_Build_Kit.zip
-          Expand-Archive -Path FootballTablesPro_2.1_Windows_EXE_Build_Kit.zip -DestinationPath project
-          Write-Host "Extracted files:"
-          Get-ChildItem project -Recurse -File | Select-Object -ExpandProperty FullName
-          $main = Get-ChildItem project -Recurse -Filter main.py | Where-Object { $_.FullName -match '[\\/]src[\\/]main\.py$' } | Select-Object -First 1
-          if (!$main) { throw "src/main.py was not found in the uploaded archive." }
-          $root = $main.Directory.Parent.FullName
-          $requirements = Join-Path $root "requirements.txt"
-          if (!(Test-Path $requirements)) { throw "requirements.txt was not found beside the source project." }
+          $encoded = (Get-Content "FootballTablesPro_2.1_Windows_EXE_Build_Kit.zip.b64" -Raw).Trim()
+          $bytes = [Convert]::FromBase64String($encoded)
+          $archive = Join-Path $PWD "project.zip"
+          [IO.File]::WriteAllBytes($archive, $bytes)
+          Expand-Archive -LiteralPath $archive -DestinationPath "project" -Force
+          $root = Join-Path $PWD "project/FootballTablesPro_2"
+          if (!(Test-Path (Join-Path $root "src/main.py"))) { throw "Project source src/main.py is missing." }
+          if (!(Test-Path (Join-Path $root "requirements.txt"))) { throw "requirements.txt is missing." }
           "PROJECT_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Validated project root: $root"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Install dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r "$env:PROJECT_ROOT/requirements.txt"
           python -m pip install pyinstaller
-      - name: Build EXE
+
+      - name: Build executable
         shell: pwsh
         run: |
           Set-Location "$env:PROJECT_ROOT"
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name FootballTablesPro --collect-all PySide6 src/main.py
-      - name: Upload EXE artifact
+          if (!(Test-Path "dist/FootballTablesPro.exe")) { throw "PyInstaller did not produce FootballTablesPro.exe." }
+
+      - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
           name: FootballTablesPro-Windows
-          path: project/**/dist/FootballTablesPro.exe
+          path: project/FootballTablesPro_2/dist/FootballTablesPro.exe
           if-no-files-found: error
+          retention-days: 14

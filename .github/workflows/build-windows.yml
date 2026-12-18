@@ -27,9 +27,12 @@ jobs:
           $archive = Join-Path $PWD "project.zip"
           [IO.File]::WriteAllBytes($archive, $bytes)
           Expand-Archive -LiteralPath $archive -DestinationPath "project" -Force
-          $root = Join-Path $PWD "project/FootballTablesPro_2"
-          if (!(Test-Path (Join-Path $root "src/main.py"))) { throw "Project source src/main.py is missing." }
-          if (!(Test-Path (Join-Path $root "requirements.txt"))) { throw "requirements.txt is missing." }
+          Write-Host "Extracted files:"
+          Get-ChildItem "project" -Recurse -File | ForEach-Object { Write-Host $_.FullName }
+          $main = Get-ChildItem "project" -Recurse -File -Filter "main.py" | Where-Object { $_.Directory.Name -eq "src" } | Select-Object -First 1
+          if ($null -eq $main) { throw "Project source src/main.py is missing from archive. See extracted file list above." }
+          $root = $main.Directory.Parent.FullName
+          if (!(Test-Path (Join-Path $root "requirements.txt"))) { throw "requirements.txt is missing beside project root: $root" }
           "PROJECT_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "Validated project root: $root"
 
@@ -56,6 +59,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FootballTablesPro-Windows
-          path: project/FootballTablesPro_2/dist/FootballTablesPro.exe
+          path: ${{ env.PROJECT_ROOT }}/dist/FootballTablesPro.exe
           if-no-files-found: error
           retention-days: 14
